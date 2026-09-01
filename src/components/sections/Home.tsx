@@ -97,9 +97,9 @@ export default function Home() {
             </span>
           </h1>
           <p className="hero-sub mt-8 max-w-xl text-lg text-ivory-100/60 leading-relaxed">
-            I'm Manish Maiti — a BCA (Honours) student at Brainware University 
+            I'm Manish Maiti a BCA (Honours) student at Brainware University
             turning raw data into strategic value through advanced Python analytics,
-             robust SQL databases, and compelling Power BI visualizations.
+            robust SQL databases, and compelling Power BI visualizations.
           </p>
           <div className="hero-cta mt-10 flex flex-wrap gap-4">
             <Link to="/#projects">
