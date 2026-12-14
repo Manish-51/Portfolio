@@ -31,7 +31,10 @@ export type ProjectCategory =
   | "Web App"
   | "AI / ML"
   | "Finance & Trading"
-  | "Mobile";
+  | "Mobile"
+  | "Power BI Dashboard"
+  | "Full Stack"
+  | "Machine Learning";
 
 export type ProjectMediaType = "image" | "video" | "file";
 
@@ -89,4 +92,17 @@ export interface ContactFormValues {
 export interface NavItem {
   label: string;
   path: string;
+}
+
+export interface InternshipExperience {
+  id: string;
+  title: string;
+  organization: string;
+  role: string;
+  period: string;
+  description: string;
+  skills: string[];
+  certificateUrl?: string;
+  certificateNumber?: string;
+  type: "internship" | "apprenticeship";
 }

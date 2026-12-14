@@ -13,8 +13,9 @@ const NAV_ITEMS: NavItem[] = [
   { label: "Journey", id: "journey", num: "02" },
   { label: "Skills", id: "skills", num: "03" },
   { label: "Projects", id: "projects", num: "04" },
-  { label: "Certifications", id: "certifications", num: "05" },
-  { label: "Contact", id: "contact", num: "06" },
+  { label: "Experiences", id: "internships-heading", num: "05" },
+  { label: "Certifications", id: "certifications", num: "06" },
+  { label: "Contact", id: "contact", num: "07" },
 ];
 
 export default function Navbar() {
@@ -30,24 +31,35 @@ export default function Navbar() {
       setScrolled(window.scrollY > 30);
 
       // Section plotting detection
+      // NOTE: use getBoundingClientRect (document-relative) instead of offsetTop.
+      // offsetTop is relative to the nearest POSITIONED ancestor, which breaks
+      // for nested headings (e.g. the Experiences block inside the Projects
+      // section) — it made that item look "reached" at any scroll position.
       const scrollPos = window.scrollY + window.innerHeight * 0.35;
       const sectionIds = NAV_ITEMS.map((item) => item.id);
 
-      for (let i = sectionIds.length - 1; i >= 0; i--) {
-        const element = document.getElementById(sectionIds[i]);
-        if (element) {
-          const top = element.offsetTop;
-          if (scrollPos >= top) {
-            setActiveSection(sectionIds[i]);
-            break;
-          }
+      let current = sectionIds[0];
+      for (const id of sectionIds) {
+        const element = document.getElementById(id);
+        if (!element) continue;
+        const top = element.getBoundingClientRect().top + window.scrollY;
+        if (scrollPos >= top) {
+          current = id;
         }
       }
+      setActiveSection(current);
     };
 
     onScroll();
     window.addEventListener("scroll", onScroll, { passive: true });
-    return () => window.removeEventListener("scroll", onScroll);
+    window.addEventListener("resize", onScroll);
+    // Re-check once layout has settled (lazy 3D scenes / fonts shift positions)
+    const settleTimer = setTimeout(onScroll, 600);
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("resize", onScroll);
+      clearTimeout(settleTimer);
+    };
   }, []);
 
   useEffect(() => {

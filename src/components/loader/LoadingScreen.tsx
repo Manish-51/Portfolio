@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useCallback } from "react";
+import { useEffect, useRef } from "react";
 import { gsap } from "../../lib/gsapConfig";
 import { useAssetPreloader } from "../../hooks/useAssetPreloader";
 
@@ -6,408 +6,267 @@ interface LoadingScreenProps {
   onFinished: () => void;
 }
 
-interface Particle {
-  x: number;
-  y: number;
-  baseX: number;
-  baseY: number;
-  targetX: number;
-  targetY: number;
-  vx: number;
-  vy: number;
-  size: number;
-  baseSize: number;
-  color: string;
-  alpha: number;
-  phase: number;
-  speed: number;
-  isTextParticle: boolean;
-  barIndex?: number;
-}
-
 export default function LoadingScreen({ onFinished }: LoadingScreenProps) {
-  const { progress: realProgress, isComplete } = useAssetPreloader();
+  const { progress, isComplete } = useAssetPreloader();
   const containerRef = useRef<HTMLDivElement>(null);
-  const canvasRef = useRef<HTMLCanvasElement>(null);
   const counterRef = useRef<HTMLSpanElement>(null);
-  const statusLabelRef = useRef<HTMLSpanElement>(null);
-  const infoGroupRef = useRef<HTMLDivElement>(null);
+  const barFillRef = useRef<HTMLDivElement>(null);
   const hasExited = useRef(false);
-  const startTimeRef = useRef<number>(performance.now());
-  const [isSkipped, setIsSkipped] = useState(false);
 
-  // Check sessionStorage for repeat visit in the same session
-  const [isRepeatVisit, setIsRepeatVisit] = useState(false);
+  const quoteWrapRef = useRef<HTMLDivElement>(null);
+  const quoteCharsWrapRef = useRef<HTMLParagraphElement>(null);
+  const quoteSubRef = useRef<HTMLParagraphElement>(null);
+  const sweepRef = useRef<HTMLDivElement>(null);
+  const nameWrapRef = useRef<HTMLDivElement>(null);
+  const nameCharsWrapRef = useRef<HTMLDivElement>(null);
+  const nameGhostCyanRef = useRef<HTMLDivElement>(null);
+  const nameGhostMagentaRef = useRef<HTMLDivElement>(null);
+  const subtitleRowRef = useRef<HTMLDivElement>(null);
+  const subtitleRefs = useRef<Array<HTMLSpanElement | null>>([]);
+  const finalLineRef = useRef<HTMLParagraphElement>(null);
+  const progressGroupRef = useRef<HTMLDivElement>(null);
+  const rainCanvasRef = useRef<HTMLCanvasElement>(null);
+  const introTlRef = useRef<gsap.core.Timeline | null>(null);
+  const rainRafRef = useRef<number | null>(null);
+
+  const NAME = "MANISH MAITI";
+  const QUOTE_TEXT = "Every great system begins with a single curiosity.";
+
+  // Keeps the numeric readout in sync with real preload progress
   useEffect(() => {
-    try {
-      const visited = sessionStorage.getItem("portfolio_visited");
-      if (visited) {
-        setIsRepeatVisit(true);
-      } else {
-        sessionStorage.setItem("portfolio_visited", "true");
-      }
-    } catch {
-      // sessionStorage might be restricted
+    if (counterRef.current) {
+      counterRef.current.textContent = String(progress).padStart(2, "0");
     }
-  }, []);
-
-  const handleFinish = useCallback(() => {
-    if (hasExited.current) return;
-    hasExited.current = true;
-    const el = containerRef.current;
-    if (el) {
-      gsap.to(el, {
-        clipPath: "inset(0% 0% 100% 0%)",
-        duration: 0.8,
-        ease: "power4.inOut",
-        onComplete: onFinished,
-      });
-    } else {
-      onFinished();
+    if (barFillRef.current) {
+      barFillRef.current.style.transform = `scaleX(${progress / 100})`;
     }
-  }, [onFinished]);
+  }, [progress]);
 
-  const handleSkip = useCallback(() => {
-    if (hasExited.current) return;
-    setIsSkipped(true);
-    handleFinish();
-  }, [handleFinish]);
-
-  // Keyboard shortcut for Esc
+  // --- Ambience: full-viewport dust + rain, canvas-based, GPU-friendly ---
   useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        handleSkip();
-      }
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [handleSkip]);
-
-  // Main canvas particle choreography and render loop
-  useEffect(() => {
-    if (isSkipped) return;
-    const canvas = canvasRef.current;
+    const canvas = rainCanvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
-    let animationFrameId: number;
-    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    let w = (canvas.width = canvas.offsetWidth);
+    let h = (canvas.height = canvas.offsetHeight);
 
-    // If reduced motion or repeat visit, we can speed through or show static
-    if (reducedMotion || isRepeatVisit) {
-      const timer = setTimeout(() => {
-        handleFinish();
-      }, isRepeatVisit ? 1000 : 2500);
-      return () => clearTimeout(timer);
-    }
+    const drops = reduced
+      ? []
+      : Array.from({ length: 90 }, () => ({
+          x: Math.random() * w,
+          y: Math.random() * h,
+          len: 10 + Math.random() * 20,
+          speed: 6 + Math.random() * 8,
+          o: 0.05 + Math.random() * 0.12,
+        }));
 
-    let width = (canvas.width = window.innerWidth * Math.min(window.devicePixelRatio, 2));
-    let height = (canvas.height = window.innerHeight * Math.min(window.devicePixelRatio, 2));
+    const dust = reduced
+      ? []
+      : Array.from({ length: 50 }, () => ({
+          x: Math.random() * w,
+          y: Math.random() * h,
+          r: 0.6 + Math.random() * 1.6,
+          vy: -0.15 - Math.random() * 0.25,
+          vx: (Math.random() - 0.5) * 0.15,
+          o: 0.12 + Math.random() * 0.3,
+        }));
 
-    const isMobile = window.innerWidth < 768;
-    const particleCount = isMobile ? 900 : 1800;
-
-    let particles: Particle[] = [];
-    let textTargetPoints: { x: number; y: number }[] = [];
-    let fontsReady = false;
-
-    // Sample text pixels from an offscreen canvas
-    const sampleTextPoints = () => {
-      const offCanvas = document.createElement("canvas");
-      const offCtx = offCanvas.getContext("2d");
-      if (!offCtx) return;
-
-      const w = window.innerWidth;
-      const h = window.innerHeight;
-      offCanvas.width = w;
-      offCanvas.height = h;
-
-      offCtx.fillStyle = "#000000";
-      offCtx.fillRect(0, 0, w, h);
-
-      offCtx.fillStyle = "#ffffff";
-      offCtx.textAlign = "center";
-      offCtx.textBaseline = "middle";
-
-      const fontSize = w < 640 ? Math.min(w * 0.11, 48) : Math.min(w * 0.075, 84);
-      
-      if (isMobile) {
-        // Stack MANISH above MAITI on narrow screens
-        offCtx.font = `900 ${fontSize}px "font-display", sans-serif`;
-        offCtx.fillText("MANISH", w / 2, h / 2 - fontSize * 0.65);
-        offCtx.fillText("MAITI", w / 2, h / 2 + fontSize * 0.65);
-      } else {
-        offCtx.font = `900 ${fontSize}px "font-display", sans-serif`;
-        offCtx.fillText("MANISH MAITI", w / 2, h / 2);
-      }
-
-      const imgData = offCtx.getImageData(0, 0, w, h);
-      const data = imgData.data;
-      const points: { x: number; y: number }[] = [];
-      const step = isMobile ? 3 : 4;
-
-      for (let y = 0; y < h; y += step) {
-        for (let x = 0; x < w; x += step) {
-          const index = (y * w + x) * 4;
-          if (data[index] > 128) {
-            points.push({
-              x: x * Math.min(window.devicePixelRatio, 2),
-              y: y * Math.min(window.devicePixelRatio, 2),
-            });
-          }
-        }
-      }
-
-      // Shuffle points so particle assignment looks organic
-      for (let i = points.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1));
-        [points[i], points[j]] = [points[j], points[i]];
-      }
-
-      textTargetPoints = points;
+    const onResize = () => {
+      w = canvas.width = canvas.offsetWidth;
+      h = canvas.height = canvas.offsetHeight;
     };
+    window.addEventListener("resize", onResize);
 
-    const initParticles = () => {
-      particles = [];
-      const w = canvas.width;
-      const h = canvas.height;
+    const draw = () => {
+      ctx.clearRect(0, 0, w, h);
 
-      for (let i = 0; i < particleCount; i++) {
-        const x = Math.random() * w;
-        const y = Math.random() * h;
-        const isGold = Math.random() < 0.15;
-        particles.push({
-          x,
-          y,
-          baseX: x,
-          baseY: y,
-          targetX: x,
-          targetY: y,
-          vx: (Math.random() - 0.5) * 0.8,
-          vy: (Math.random() - 0.5) * 0.8,
-          size: Math.random() * 1.5 + 0.8,
-          baseSize: Math.random() * 1.5 + 0.8,
-          color: isGold ? "#F8CD71" : "#38BDF8",
-          alpha: Math.random() * 0.6 + 0.4,
-          phase: Math.random() * Math.PI * 2,
-          speed: Math.random() * 0.02 + 0.01,
-          isTextParticle: false,
-        });
-      }
-    };
-
-    initParticles();
-
-    if (document.fonts) {
-      document.fonts.ready.then(() => {
-        fontsReady = true;
-        sampleTextPoints();
-      });
-    } else {
-      setTimeout(() => {
-        fontsReady = true;
-        sampleTextPoints();
-      }, 200);
-    }
-
-    const handleResize = () => {
-      if (!canvas) return;
-      width = canvas.width = window.innerWidth * Math.min(window.devicePixelRatio, 2);
-      height = canvas.height = window.innerHeight * Math.min(window.devicePixelRatio, 2);
-      if (fontsReady) sampleTextPoints();
-    };
-    window.addEventListener("resize", handleResize);
-
-    // Animation loop
-    const render = () => {
-      const now = performance.now();
-      const elapsed = (now - startTimeRef.current) / 1000; // seconds
-
-      // Displayed progress = min(real progress, elapsed time / 3.2s)
-      const timeBasedProgress = Math.min(100, (elapsed / 3.2) * 100);
-      const currentRealPct = realProgress;
-      const displayedProgress = Math.min(currentRealPct, timeBasedProgress);
-
-      if (counterRef.current) {
-        counterRef.current.textContent = String(Math.floor(displayedProgress)).padStart(2, "0");
-      }
-
-      // Storyboard labels
-      if (statusLabelRef.current) {
-        if (displayedProgress < 35) {
-          statusLabelRef.current.textContent = "COLLECTING";
-        } else if (displayedProgress < 70) {
-          statusLabelRef.current.textContent = "ANALYZING";
-        } else {
-          statusLabelRef.current.textContent = "INSIGHT FOUND";
-        }
-      }
-
-      ctx.fillStyle = "#050608";
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-      const dpr = Math.min(window.devicePixelRatio, 2);
-      const wLogical = canvas.width / dpr;
-      const hLogical = canvas.height / dpr;
-
-      if (displayedProgress < 35) {
-        // Phase 1: 0-35% - Particles drift randomly
-        const t = elapsed;
-        for (let i = 0; i < particles.length; i++) {
-          const p = particles[i];
-          p.phase += p.speed;
-          p.x += Math.sin(p.phase + t) * 0.4 + p.vx;
-          p.y += Math.cos(p.phase + t) * 0.4 + p.vy;
-
-          // Wrap around screen
-          if (p.x < 0) p.x = canvas.width;
-          if (p.x > canvas.width) p.x = 0;
-          if (p.y < 0) p.y = canvas.height;
-          if (p.y > canvas.height) p.y = 0;
-
-          ctx.beginPath();
-          ctx.arc(p.x, p.y, p.size * dpr, 0, Math.PI * 2);
-          ctx.fillStyle = p.color;
-          ctx.globalAlpha = p.alpha * 0.7;
-          ctx.shadowBlur = 6;
-          ctx.shadowColor = p.color;
-          ctx.fill();
-        }
-      } else if (displayedProgress < 70) {
-        // Phase 2: 35-70% - 7 rising bar chart columns + gold trend line
-        const pNorm = (displayedProgress - 35) / 35; // 0 to 1
-        const numCols = 7;
-        const chartWidth = Math.min(wLogical * 0.6, 500);
-        const colWidth = chartWidth / numCols;
-        const startX = (wLogical - chartWidth) / 2;
-        const maxBarHeight = hLogical * 0.28;
-        const baselineY = hLogical * 0.62;
-
-        // Heights for 7 columns (simulated financial/data metrics)
-        const colHeights = [0.45, 0.65, 0.50, 0.80, 0.70, 0.95, 0.85];
-
-        // Draw trend line across their tops
+      // rain — cool blue, matches the "black and blue" theme
+      ctx.strokeStyle = "rgba(96,165,250,0.55)";
+      ctx.lineWidth = 1;
+      for (const d of drops) {
+        ctx.globalAlpha = d.o;
         ctx.beginPath();
-        ctx.strokeStyle = "#F8CD71";
-        ctx.lineWidth = 2 * dpr;
-        ctx.shadowBlur = 12;
-        ctx.shadowColor = "#F8CD71";
-
-        const trendPoints: { x: number; y: number }[] = [];
-
-        for (let c = 0; c < numCols; c++) {
-          const cx = startX + c * colWidth + colWidth / 2;
-          const targetH = maxBarHeight * colHeights[c] * Math.min(1, pNorm * 1.3);
-          const cy = baselineY - targetH;
-          trendPoints.push({ x: cx * dpr, y: cy * dpr });
-        }
-
-        if (trendPoints.length > 0) {
-          ctx.moveTo(trendPoints[0].x, trendPoints[0].y);
-          for (let c = 1; c < trendPoints.length; c++) {
-            ctx.lineTo(trendPoints[c].x, trendPoints[c].y);
-          }
-          ctx.stroke();
-        }
-
-        // Distribute particles into 7 columns
-        const particlesPerCol = Math.floor(particles.length / numCols);
-        for (let i = 0; i < particles.length; i++) {
-          const p = particles[i];
-          const c = Math.min(numCols - 1, Math.floor(i / particlesPerCol));
-          const cx = startX + c * colWidth + colWidth / 2;
-          const currentBarH = maxBarHeight * colHeights[c] * Math.min(1, pNorm * 1.3);
-          const barTopY = baselineY - currentBarH;
-
-          // Target position inside column c
-          const relX = (i % particlesPerCol) / particlesPerCol;
-          const targetX = (cx + (relX - 0.5) * (colWidth * 0.7)) * dpr;
-          const targetY = (barTopY + Math.random() * currentBarH) * dpr;
-
-          // Lerp towards target
-          p.x += (targetX - p.x) * 0.08;
-          p.y += (targetY - p.y) * 0.08;
-
-          ctx.beginPath();
-          ctx.arc(p.x, p.y, p.size * dpr, 0, Math.PI * 2);
-          ctx.fillStyle = c === 5 || c === 6 ? "#F8CD71" : p.color;
-          ctx.globalAlpha = p.alpha * 0.85;
-          ctx.shadowBlur = 8;
-          ctx.shadowColor = ctx.fillStyle;
-          ctx.fill();
-        }
-      } else {
-        // Phase 3: 70-100% - Particles flow into "MANISH MAITI"
-        const pNorm = (displayedProgress - 70) / 30; // 0 to 1
-        const hasPoints = textTargetPoints.length > 0;
-
-        for (let i = 0; i < particles.length; i++) {
-          const p = particles[i];
-          if (hasPoints) {
-            const target = textTargetPoints[i % textTargetPoints.length];
-            p.targetX = target.x;
-            p.targetY = target.y;
-
-            // Ease towards target
-            const ease = 0.08 + pNorm * 0.05;
-            p.x += (p.targetX - p.x) * ease;
-            p.y += (p.targetY - p.y) * ease;
-          } else {
-            // Fallback grid if points not ready
-            p.x += (canvas.width / 2 - p.x) * 0.05;
-            p.y += (canvas.height / 2 - p.y) * 0.05;
-          }
-
-          ctx.beginPath();
-          ctx.arc(p.x, p.y, (p.size * 0.9 + (1 - pNorm) * 0.5) * dpr, 0, Math.PI * 2);
-          // Transition particle color to crisp white / bright blue as they form the name
-          ctx.fillStyle = pNorm > 0.85 ? "#ffffff" : p.color;
-          ctx.globalAlpha = Math.min(1, p.alpha + pNorm * 0.3);
-          ctx.shadowBlur = 10;
-          ctx.shadowColor = "#38BDF8";
-          ctx.fill();
+        ctx.moveTo(d.x, d.y);
+        ctx.lineTo(d.x - 0.5, d.y + d.len);
+        ctx.stroke();
+        d.y += d.speed;
+        if (d.y > h) {
+          d.y = -d.len;
+          d.x = Math.random() * w;
         }
       }
 
-      ctx.shadowBlur = 0;
-      animationFrameId = requestAnimationFrame(render);
-    };
+      // floating dust — faint, cool white/blue
+      ctx.fillStyle = "rgba(191,219,254,0.8)";
+      for (const p of dust) {
+        ctx.globalAlpha = p.o;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+        ctx.fill();
+        p.y += p.vy;
+        p.x += p.vx;
+        if (p.y < -5) p.y = h + 5;
+      }
 
-    animationFrameId = requestAnimationFrame(render);
+      ctx.globalAlpha = 1;
+      rainRafRef.current = requestAnimationFrame(draw);
+    };
+    rainRafRef.current = requestAnimationFrame(draw);
 
     return () => {
-      window.removeEventListener("resize", handleResize);
-      cancelAnimationFrame(animationFrameId);
+      window.removeEventListener("resize", onResize);
+      if (rainRafRef.current) cancelAnimationFrame(rainRafRef.current);
     };
-  }, [realProgress, isSkipped, isRepeatVisit, handleFinish]);
+  }, []);
 
-  // Phase 4: At 100% and isComplete, fade in subtitle, hold 0.8s, then wipe screen and call onFinished
+  // --- Cinematic intro timeline: quote -> sweep -> name -> subtitles -> tagline ---
   useEffect(() => {
-    if (isComplete && !hasExited.current && !isSkipped) {
-      const infoEl = infoGroupRef.current;
-      const tl = gsap.timeline({
-        onComplete: () => {
-          handleFinish();
-        },
-      });
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-      if (infoEl) {
-        tl.fromTo(
-          infoEl,
-          { opacity: 0, y: 15 },
-          { opacity: 1, y: 0, duration: 0.6, ease: "power2.out" }
-        ).to({}, { duration: 0.8 }); // hold 0.8s
-      } else {
-        tl.to({}, { duration: 1.4 });
-      }
+    const quoteChars = quoteCharsWrapRef.current?.querySelectorAll<HTMLElement>(".q-char") ?? [];
+    const nameChars = nameCharsWrapRef.current?.querySelectorAll<HTMLElement>(".n-char") ?? [];
+    const subtitles = subtitleRefs.current.filter(Boolean) as HTMLSpanElement[];
 
-      return () => {
-        tl.kill();
-      };
+    const allFadeTargets = [
+      quoteWrapRef.current,
+      nameWrapRef.current,
+      subtitleRowRef.current,
+      finalLineRef.current,
+      progressGroupRef.current,
+    ];
+
+    if (reduced) {
+      gsap.set(allFadeTargets, { opacity: 1, y: 0, filter: "none", visibility: "visible" });
+      gsap.set(quoteChars, { opacity: 1 });
+      gsap.set(nameChars, { opacity: 1, y: 0, visibility: "visible" });
+      gsap.set([nameGhostCyanRef.current, nameGhostMagentaRef.current], { opacity: 0, visibility: "hidden" });
+      return;
     }
-  }, [isComplete, isSkipped, handleFinish]);
+
+    gsap.set(quoteChars, { opacity: 0, y: 14, skewX: 10, filter: "blur(6px)" });
+    gsap.set(nameChars, { opacity: 0, y: 24, filter: "blur(10px)" });
+    gsap.set(subtitleRowRef.current, { opacity: 0, y: 10 });
+    gsap.set(finalLineRef.current, { opacity: 0, y: 10 });
+    gsap.set(progressGroupRef.current, { opacity: 0 });
+    gsap.set(sweepRef.current, { xPercent: -120, opacity: 0 });
+    gsap.set(nameWrapRef.current, { opacity: 0, scale: 0.94 });
+    gsap.set([nameGhostCyanRef.current, nameGhostMagentaRef.current], { opacity: 0 });
+
+    const tl = gsap.timeline({ delay: 0.2 });
+    introTlRef.current = tl;
+
+    // 0–2s: pure black beat, then quote glitches in character by character
+    tl.to(quoteWrapRef.current, { opacity: 1, duration: 0.3 }, 0.5)
+      .to(
+        quoteChars,
+        {
+          opacity: 1,
+          y: 0,
+          skewX: 0,
+          filter: "blur(0px)",
+          duration: 0.45,
+          stagger: 0.02,
+          ease: "power3.out",
+        },
+        "<"
+      )
+      .to(quoteSubRef.current, { opacity: 1, duration: 0.4 }, "-=0.15")
+      // brief shudder for a scanline-glitch feel
+      .to(quoteWrapRef.current, { x: -2, duration: 0.05, repeat: 3, yoyo: true, ease: "power1.inOut" }, "-=0.2")
+
+      // ~3s: quote dissolves into particles
+      .to(
+        quoteChars,
+        { opacity: 0, y: -10, scale: 0.8, filter: "blur(10px)", duration: 0.45, stagger: 0.012, ease: "power2.in" },
+        "+=0.4"
+      )
+      .to(quoteSubRef.current, { opacity: 0, duration: 0.3 }, "<")
+      .set(quoteWrapRef.current, { opacity: 0 })
+
+      // energy sweep line across the full screen
+      .set(sweepRef.current, { opacity: 1 })
+      .to(sweepRef.current, { xPercent: 120, duration: 0.6, ease: "power4.inOut" })
+      .to(sweepRef.current, { opacity: 0, duration: 0.2 }, "-=0.1")
+
+      // name assembles from particles + chromatic-aberration ghosts + camera zoom/shake
+      .to(nameWrapRef.current, { opacity: 1, scale: 1, duration: 0.4, ease: "power2.out" }, "-=0.35")
+      .to(
+        nameChars,
+        { opacity: 1, y: 0, filter: "blur(0px)", duration: 0.55, stagger: 0.04, ease: "back.out(1.6)" },
+        "<"
+      )
+      .fromTo(
+        nameGhostCyanRef.current,
+        { opacity: 0.7, x: -3 },
+        { opacity: 0, x: 0, duration: 0.5, ease: "power2.out" },
+        "<"
+      )
+      .fromTo(
+        nameGhostMagentaRef.current,
+        { opacity: 0.7, x: 3 },
+        { opacity: 0, x: 0, duration: 0.5, ease: "power2.out" },
+        "<"
+      )
+      .to(containerRef.current, { scale: 1.02, duration: 0.5, ease: "power2.out" }, "<")
+      .to(containerRef.current, { x: 3, duration: 0.045, repeat: 5, yoyo: true, ease: "power1.inOut" }, "<+0.05")
+      .to(containerRef.current, { scale: 1, duration: 0.4, ease: "power2.inOut" }, "-=0.1")
+
+      // subtitles glitch briefly then stabilize, as one flowing row
+      .to(subtitleRowRef.current, { opacity: 1, y: 0, duration: 0.3, ease: "power2.out" }, "-=0.1")
+      .fromTo(
+        subtitles,
+        { opacity: 0, x: -4, filter: "blur(3px)" },
+        { opacity: 1, x: 0, filter: "blur(0px)", duration: 0.3, stagger: 0.12, ease: "steps(3)" },
+        "<"
+      )
+
+      // final tagline
+      .to(finalLineRef.current, { opacity: 1, y: 0, duration: 0.5, ease: "power2.out" }, "+=0.15")
+      .to(progressGroupRef.current, { opacity: 1, duration: 0.4, ease: "power2.out" }, "-=0.2");
+
+    return () => {
+      tl.kill();
+    };
+  }, []);
+
+  // Exit: waits for the intro timeline to finish so nothing gets cut mid-beat,
+  // then fades the whole scene and wipes it away.
+  useEffect(() => {
+    if (isComplete && !hasExited.current) {
+      hasExited.current = true;
+
+      const startExit = () => {
+        const tl = gsap.timeline({ onComplete: onFinished });
+        tl.to(barFillRef.current, { scaleX: 1, duration: 0.3, ease: "power2.out" })
+          .to(
+            [
+              quoteWrapRef.current,
+              nameWrapRef.current,
+              subtitleRowRef.current,
+              finalLineRef.current,
+              progressGroupRef.current,
+            ],
+            { opacity: 0, y: -12, duration: 0.4, ease: "power2.in" },
+            "-=0.1"
+          )
+          .to(
+            containerRef.current,
+            { clipPath: "inset(0% 0% 100% 0%)", duration: 0.9, ease: "power4.inOut" },
+            "-=0.05"
+          );
+      };
+
+      const intro = introTlRef.current;
+      if (intro && intro.isActive()) {
+        intro.eventCallback("onComplete", startExit);
+      } else {
+        startExit();
+      }
+    }
+  }, [isComplete, onFinished]);
 
   return (
     <div
@@ -416,51 +275,133 @@ export default function LoadingScreen({ onFinished }: LoadingScreenProps) {
       style={{ clipPath: "inset(0% 0% 0% 0%)" }}
       role="status"
       aria-live="polite"
-      aria-label="Loading Manish Maiti portfolio, Data Analyst and Business Intelligence Developer"
+      aria-label="Loading portfolio"
     >
-      {/* Canvas for cinematic particle storyboard */}
-      <canvas ref={canvasRef} className="absolute inset-0 h-full w-full pointer-events-none" />
+      {/* Full-viewport ambience: rain + dust */}
+      <canvas ref={rainCanvasRef} className="pointer-events-none absolute inset-0 h-full w-full opacity-80" />
 
-      {/* Subtle radial background glow */}
+      {/* Rich glowing gradients that match the home page palette */}
       <div
         className="pointer-events-none absolute inset-0"
         style={{
           background:
-            "radial-gradient(circle at 50% 50%, rgba(56,189,248,0.08), transparent 60%), radial-gradient(circle at 50% 90%, rgba(248,205,113,0.05), transparent 40%)",
+            "radial-gradient(circle at 40% 25%, rgba(248,205,113,0.16), transparent 22%), radial-gradient(circle at 75% 20%, rgba(56,189,248,0.14), transparent 20%), radial-gradient(circle at 80% 80%, rgba(79,70,229,0.12), transparent 22%), radial-gradient(circle at 50% 110%, rgba(0,0,0,0.95), #000 82%)",
         }}
         aria-hidden
       />
 
-      {/* Skip Button (Accessibility & UX) */}
-      <button
-        onClick={handleSkip}
-        className="absolute top-6 right-6 z-30 rounded-full border border-white/15 bg-white/5 px-4 py-1.5 font-mono text-xs uppercase tracking-widest text-white/70 backdrop-blur-md transition-all duration-200 hover:border-sky-400/50 hover:bg-white/10 hover:text-white"
-        aria-label="Skip loading screen"
-      >
-        Skip [Esc]
-      </button>
+      {/* Scanline distortion overlay */}
+      <div
+        className="pointer-events-none absolute inset-0 opacity-[0.12]"
+        style={{
+          backgroundImage:
+            "repeating-linear-gradient(to bottom, rgba(255,255,255,0.08) 0px, rgba(255,255,255,0.08) 1px, transparent 2px, transparent 4px)",
+        }}
+        aria-hidden
+      />
 
-      {/* Bottom HUD: Monospace label + two-digit percentage */}
-      <div className="absolute bottom-10 left-0 right-0 z-20 flex flex-col items-center gap-3 px-6">
-        {/* Phase 4 Subtitle revealed at 100% */}
-        <div
-          ref={infoGroupRef}
-          className="text-center opacity-0 font-display text-xs sm:text-sm uppercase tracking-[0.25em] text-sky-200/90 mb-2"
-          style={{ textShadow: "0 0 16px rgba(56,189,248,0.4)" }}
-        >
-          Data Analyst • Business Intelligence • Power BI Developer
+      {/* Energy sweep line for the transition beat between quote and name */}
+      <div
+        ref={sweepRef}
+        className="pointer-events-none absolute inset-y-0 left-0 w-1/3 opacity-0"
+        style={{
+          background:
+            "linear-gradient(90deg, transparent, rgba(248,205,113,0.25), rgba(255,255,255,0.9), rgba(56,189,248,0.25), transparent)",
+          filter: "blur(2px)",
+        }}
+        aria-hidden
+      />
+
+      {/* Content sits directly on the black canvas — no card, no box */}
+      <div className="relative z-10 flex w-full max-w-3xl flex-col items-center gap-10 px-6 text-center">
+        {/* Quote section in English */}
+        <div ref={quoteWrapRef} className="flex flex-col items-center gap-3 opacity-0">
+          <p
+            ref={quoteCharsWrapRef}
+            className="font-display text-xl font-bold tracking-wide sm:text-2xl md:text-3xl text-[#f8fafc]"
+          >
+            {QUOTE_TEXT.split(" ").map((word, wIdx) => (
+              <span key={wIdx} className="inline-block whitespace-nowrap mr-[0.28em]">
+                {word.split("").map((ch, cIdx) => (
+                  <span key={cIdx} className="q-char inline-block">
+                    {ch}
+                  </span>
+                ))}
+              </span>
+            ))}
+          </p>
+          <p ref={quoteSubRef} className="text-sm italic text-white/70 sm:text-base opacity-0">
+            Turning raw data into strategic intelligence.
+          </p>
         </div>
 
-        <div className="flex items-center gap-4 font-mono tracking-widest text-xs uppercase text-white/70">
-          <span ref={statusLabelRef} className="text-sky-400 font-semibold">
-            COLLECTING
-          </span>
-          <span className="text-white/20">•</span>
-          <div className="flex items-baseline gap-0.5 text-white">
-            <span ref={counterRef} className="text-sm font-bold tabular-nums">
+        {/* Name reveal with self-contained chromatic-aberration ghosts (no external CSS dependency) */}
+        <div ref={nameWrapRef} className="relative flex flex-col items-center gap-6 opacity-0">
+          <div className="relative">
+            <div
+              ref={nameGhostCyanRef}
+              className="pointer-events-none absolute inset-0 select-none opacity-0 text-4xl font-bold tracking-[0.08em] sm:text-6xl md:text-7xl"
+              style={{ color: "rgba(255,255,255,0.15)", mixBlendMode: "screen" }}
+              aria-hidden
+            />
+            <div
+              ref={nameGhostMagentaRef}
+              className="pointer-events-none absolute inset-0 select-none opacity-0 text-4xl font-bold tracking-[0.08em] sm:text-6xl md:text-7xl"
+              style={{ color: "rgba(255,255,255,0.1)", mixBlendMode: "screen" }}
+              aria-hidden
+            />
+            <div
+              ref={nameCharsWrapRef}
+              className="relative font-display text-4xl font-black uppercase tracking-[0.22em] text-white sm:text-6xl md:text-7xl"
+              style={{ textShadow: "0 0 24px rgba(56,189,248,0.55), 0 0 60px rgba(56,189,248,0.25)" }}
+            >
+              {NAME.split("").map((ch, i) => (
+                <span key={i} className="n-char inline-block" style={{ whiteSpace: ch === " " ? "pre" : "normal" }}>
+                  {ch}
+                </span>
+              ))}
+            </div>
+          </div>
+
+          {/* Subtitles as a single flowing row instead of a stacked block */}
+          <div
+            ref={subtitleRowRef}
+            className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-xs uppercase tracking-[0.3em] text-white/70 sm:text-sm"
+          >
+            {["Data Analyst", "Business Intelligence", "Power BI Developer"].map((role, i) => (
+              <span key={role} className="flex items-center gap-3">
+                <span
+                  ref={(el) => {
+                    subtitleRefs.current[i] = el;
+                  }}
+                >
+                  {role}
+                </span>
+                {i < 2 && <span className="text-white/30">•</span>}
+              </span>
+            ))}
+          </div>
+        </div>
+
+        {/* Final tagline */}
+        <p ref={finalLineRef} className="text-base italic text-white/80 sm:text-lg opacity-0">
+          The Future Has Already Begun.
+        </p>
+
+        {/* Minimal HUD-style progress, no card/box around it */}
+        <div ref={progressGroupRef} className="flex w-full max-w-xs flex-col items-center gap-3 opacity-0">
+          <div className="flex items-baseline gap-1 font-mono text-white">
+            <span ref={counterRef} className="text-2xl font-semibold tabular-nums">
               00
             </span>
-            <span className="text-[10px] text-white/50">%</span>
+            <span className="text-xs uppercase text-white/60">%</span>
+          </div>
+          <div className="relative h-[3px] w-full overflow-hidden rounded-full bg-white/10">
+            <div
+              ref={barFillRef}
+              className="h-full w-full origin-left rounded-full bg-gradient-to-r from-white/90 to-white/50"
+              style={{ transform: "scaleX(0)" }}
+            />
           </div>
         </div>
       </div>

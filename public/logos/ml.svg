@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" fill="none">
+  <!-- Machine Learning - Violet gradient card with neural network -->
+  <rect width="48" height="48" rx="8" fill="url(#grad3)"/>
+  <defs>
+    <linearGradient id="grad3" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stopColor="#8B5CF6"/>
+      <stop offset="100" stopColor="#7C3AED"/>
+    </linearGradient>
+  </defs>
+  <circle cx="24" cy="24" r="8" fill="white" fill-opacity="0.1"/>
+  <circle cx="24" cy="10" r="4" fill="white"/>
+  <circle cx="24" cy="38" r="4" fill="white"/>
+  <circle cx="10" cy="24" r="4" fill="white"/>
+  <circle cx="38" cy="24" r="4" fill="white"/>
+  <path d="M24 10L24 18M24 30L24 38M10 24L18 24M30 24L38 24M18 18L24 24M24 24L18 30M24 24L30 18M24 24L30 30" stroke="white" stroke-width="1.5" strokeLinecap="round"/>
+</svg>
