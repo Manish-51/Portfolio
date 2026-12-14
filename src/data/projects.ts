@@ -281,7 +281,7 @@ export const projectsData: Project[] = [
       },
     ],
     accent: "from-blue-500/30 to-indigo-500/30",
-    logo: "/logos/quiz.png",
+    logo: "/logos/expense.png",
   },
   {
     id: "p9",
@@ -306,7 +306,7 @@ export const projectsData: Project[] = [
       },
     ],
     accent: "from-emerald-500/30 to-teal-500/30",
-    logo: "/logos/expense.png",
+    logo: "/logos/quiz.png",
   },
 
   // ============ MACHINE LEARNING / AI PROJECTS ============
